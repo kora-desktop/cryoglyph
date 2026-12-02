@@ -8,7 +8,7 @@ repository = "https://github.com/iced-rs/cryoglyph"
 license = "MIT OR Apache-2.0 OR Zlib"
 
 [dependencies]
-wgpu = { git = "https://github.com/kora-desktop/wgpu.git", rev = "7e260695e", default-features = false, features = ["wgsl"] }
+wgpu = { git = "https://github.com/kora-desktop/wgpu.git", rev = "e63c2e486", default-features = false, features = ["wgsl"] }
 etagere = "0.2"
 cosmic-text = { git = "https://github.com/kora-desktop/cosmic-text.git", rev = "9d1a7ab3b1ad8fc4a8dfe4512238029e33b351de" }
 lru = { version = "0.16", default-features = false }
