@@ -8,7 +8,7 @@ repository = "https://github.com/iced-rs/cryoglyph"
 license = "MIT OR Apache-2.0 OR Zlib"
 
 [dependencies]
-wgpu = { git = "https://github.com/playtron-os/wgpu.git", rev = "e63c2e486", default-features = false, features = ["wgsl"] }
+wgpu = { git = "https://github.com/playtron-os/wgpu.git", rev = "edb663b828e280780ad97179c07ade9b175a542a", default-features = false, features = ["wgsl"] }
 etagere = "0.2"
 cosmic-text = { git = "https://github.com/playtron-os/cosmic-text.git", rev = "0796c0a071fb37cb6489cd9e75b6ecd7be76236c" }
 lru = { version = "0.16", default-features = false }
