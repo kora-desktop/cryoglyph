@@ -15,6 +15,15 @@ struct VertexOutput {
     @location(2) @interpolate(flat) content_type: u32,
 };
 
+// The vertex output without `@invariant`: GLSL ES only lets outputs be invariant, and
+// PowerVR GLES drivers reject `invariant gl_FragCoord` in the fragment shader.
+struct FragmentInput {
+    @builtin(position) position: vec4<f32>,
+    @location(0) color: vec4<f32>,
+    @location(1) uv: vec2<f32>,
+    @location(2) @interpolate(flat) content_type: u32,
+};
+
 struct Params {
     screen_resolution: vec2<u32>,
     _pad: vec2<u32>,
@@ -113,7 +122,7 @@ fn vs_main(in_vert: VertexInput) -> VertexOutput {
 }
 
 @fragment
-fn fs_main(in_frag: VertexOutput) -> @location(0) vec4<f32> {
+fn fs_main(in_frag: FragmentInput) -> @location(0) vec4<f32> {
     switch in_frag.content_type {
         case 0u: {
             return textureSampleLevel(color_atlas_texture, atlas_sampler, in_frag.uv, 0.0);
