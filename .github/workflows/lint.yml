@@ -8,5 +8,9 @@ jobs:
       with:
         components: clippy
     - uses: actions/checkout@master
+    - name: Install dependencies
+      run: |
+        sudo apt-get -qq update
+        sudo apt-get install -y libxkbcommon-dev
     - name: Check lints
       run: cargo clippy --workspace --no-deps
