@@ -1,5 +1,10 @@
 name: Format
-on: [push, pull_request]
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
 jobs:
   all:
     runs-on: ubuntu-latest
@@ -7,6 +12,6 @@ jobs:
     - uses: hecrj/setup-rust-action@v2
       with:
         components: rustfmt
-    - uses: actions/checkout@master
+    - uses: actions/checkout@v4
     - name: Check format
       run: cargo fmt --all -- --check --verbose
