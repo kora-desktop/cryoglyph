@@ -1,5 +1,10 @@
 name: Test
-on: [push, pull_request]
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
 jobs:
   all:
     runs-on: ${{ matrix.os }}
@@ -13,7 +18,7 @@ jobs:
     - uses: hecrj/setup-rust-action@v2
       with:
         rust-version: ${{ matrix.rust }}
-    - uses: actions/checkout@master
+    - uses: actions/checkout@v4
     - name: Install dependencies
       if: matrix.os == 'ubuntu-latest'
       run: |
