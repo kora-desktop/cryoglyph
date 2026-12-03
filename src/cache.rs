@@ -3,10 +3,11 @@ use wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutEntry,
     BindingResource, BindingType, BlendState, Buffer, BufferBindingType, ColorTargetState,
     ColorWrites, DepthStencilState, Device, FilterMode, FragmentState, MultisampleState,
-    PipelineCompilationOptions, PipelineLayout, PipelineLayoutDescriptor, PrimitiveState,
-    PrimitiveTopology, RenderPipeline, RenderPipelineDescriptor, Sampler, SamplerBindingType,
-    SamplerDescriptor, ShaderModule, ShaderModuleDescriptor, ShaderSource, ShaderStages,
-    TextureFormat, TextureSampleType, TextureView, TextureViewDimension, VertexFormat, VertexState,
+    PipelineCache, PipelineCompilationOptions, PipelineLayout, PipelineLayoutDescriptor,
+    PrimitiveState, PrimitiveTopology, RenderPipeline, RenderPipelineDescriptor, Sampler,
+    SamplerBindingType, SamplerDescriptor, ShaderModule, ShaderModuleDescriptor, ShaderSource,
+    ShaderStages, TextureFormat, TextureSampleType, TextureView, TextureViewDimension,
+    VertexFormat, VertexState,
 };
 
 use std::borrow::Cow;
@@ -26,6 +27,7 @@ struct Inner {
     atlas_layout: BindGroupLayout,
     uniforms_layout: BindGroupLayout,
     pipeline_layout: PipelineLayout,
+    pipeline_cache: Option<PipelineCache>,
     cache: Mutex<
         Vec<(
             TextureFormat,
@@ -38,6 +40,12 @@ struct Inner {
 
 impl Cache {
     pub fn new(device: &Device) -> Self {
+        Self::with_pipeline_cache(device, None)
+    }
+
+    /// Creates a cache whose pipelines are compiled through `pipeline_cache`, so a driver can reuse
+    /// what an earlier launch compiled.
+    pub fn with_pipeline_cache(device: &Device, pipeline_cache: Option<PipelineCache>) -> Self {
         let sampler = device.create_sampler(&SamplerDescriptor {
             label: Some("glyphon sampler"),
             min_filter: FilterMode::Nearest,
@@ -50,7 +58,7 @@ impl Cache {
 
         let shader = device.create_shader_module(ShaderModuleDescriptor {
             label: Some("glyphon shader"),
-            source: ShaderSource::Wgsl(Cow::Borrowed(include_str!("shader.wgsl"))),
+            source: shader_source(),
         });
 
         let vertex_buffer_layout = wgpu::VertexBufferLayout {
@@ -149,6 +157,7 @@ impl Cache {
             uniforms_layout,
             atlas_layout,
             pipeline_layout,
+            pipeline_cache,
             cache: Mutex::new(Vec::new()),
         }))
     }
@@ -200,6 +209,7 @@ impl Cache {
         let Inner {
             cache,
             pipeline_layout,
+            pipeline_cache,
             shader,
             vertex_buffers,
             ..
@@ -238,7 +248,7 @@ impl Cache {
                     depth_stencil: depth_stencil.clone(),
                     multisample,
                     multiview_mask: None,
-                    cache: None,
+                    cache: pipeline_cache.as_ref(),
                 });
 
                 cache.push((format, multisample, depth_stencil, pipeline.clone()));
@@ -246,5 +256,35 @@ impl Cache {
                 pipeline
             })
             .clone()
+    }
+}
+
+/// The module `build.rs` parsed from the WGSL, which is kept for the web.
+const SHADER_WGSL: &str = include_str!("shader.wgsl");
+#[cfg(not(target_arch = "wasm32"))]
+const SHADER_NAGA: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shader.naga"));
+
+fn shader_source() -> ShaderSource<'static> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Ok(module) = bincode::deserialize::<naga::Module>(SHADER_NAGA) {
+        return ShaderSource::Naga(Cow::Owned(module));
+    }
+
+    ShaderSource::Wgsl(Cow::Borrowed(SHADER_WGSL))
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    /// The built module is the one the WGSL parses into, so every renderer draws the same pixels.
+    #[test]
+    fn built_module_matches_the_wgsl() {
+        let built: naga::Module = bincode::deserialize(SHADER_NAGA).unwrap();
+        let parsed = naga::front::wgsl::parse_str(SHADER_WGSL).unwrap();
+
+        // Spans are not serialized: they only point into the WGSL for error messages.
+        assert_eq!(bincode::serialize(&built).unwrap(), SHADER_NAGA);
+        assert_eq!(bincode::serialize(&parsed).unwrap(), SHADER_NAGA);
     }
 }
