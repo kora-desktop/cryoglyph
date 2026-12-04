@@ -1,12 +1,16 @@
-use crate::{Cache, CacheKey, FontSystem, GlyphDetails, SwashCache, text_render::ContentType};
+use crate::{
+    Cache, CacheKey, FontSystem, GlyphDetails, SwashCache, atlas_staging::Staging,
+    text_render::ContentType,
+};
 use etagere::{Allocation, BucketedAtlasAllocator, size2};
 use lru::LruCache;
 use rustc_hash::FxHasher;
 use std::{collections::HashSet, hash::BuildHasherDefault};
 use wgpu::{
     BindGroup, DepthStencilState, Device, Extent3d, MultisampleState, Origin3d, Queue,
-    RenderPipeline, TexelCopyTextureInfo, Texture, TextureAspect, TextureDescriptor,
-    TextureDimension, TextureFormat, TextureUsages, TextureView, TextureViewDescriptor,
+    RenderPipeline, TexelCopyBufferLayout, TexelCopyTextureInfo, Texture, TextureAspect,
+    TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView,
+    TextureViewDescriptor,
 };
 
 type Hasher = BuildHasherDefault<FxHasher>;
@@ -21,6 +25,8 @@ pub(crate) struct InnerAtlas {
     pub glyph_cache: LruCache<CacheKey, GlyphDetails, Hasher>,
     pub glyphs_in_use: HashSet<CacheKey, Hasher>,
     pub max_texture_dimension_2d: u32,
+    /// CPU copy of the atlas and what was written to it since the last upload.
+    staging: Staging,
 }
 
 impl InnerAtlas {
@@ -78,6 +84,42 @@ impl InnerAtlas {
             glyph_cache,
             glyphs_in_use,
             max_texture_dimension_2d,
+            staging: Staging::new(size, kind.num_channels()),
+        }
+    }
+
+    /// Queues a glyph bitmap for the next [`flush`](Self::flush).
+    pub(crate) fn stage(&mut self, x: u32, y: u32, width: u32, height: u32, bitmap: &[u8]) {
+        self.staging.stage(x, y, width, height, bitmap);
+    }
+
+    /// Uploads everything staged since the last flush, in as few
+    /// `write_texture` calls as keep the copied area small: usually one.
+    pub(crate) fn flush(&mut self, queue: &Queue) {
+        for rect in self.staging.take_uploads() {
+            queue.write_texture(
+                TexelCopyTextureInfo {
+                    texture: &self.texture,
+                    mip_level: 0,
+                    origin: Origin3d {
+                        x: rect[0],
+                        y: rect[1],
+                        z: 0,
+                    },
+                    aspect: TextureAspect::All,
+                },
+                self.staging.region(rect),
+                TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(self.staging.stride() as u32),
+                    rows_per_image: None,
+                },
+                Extent3d {
+                    width: rect[2] - rect[0],
+                    height: rect[3] - rect[1],
+                    depth_or_array_layers: 1,
+                },
+            );
         }
     }
 
@@ -114,10 +156,6 @@ impl InnerAtlas {
             let (_, value) = self.glyph_cache.pop_lru().unwrap();
             self.packer.deallocate(value.atlas_id.unwrap());
         }
-    }
-
-    pub fn num_channels(&self) -> usize {
-        self.kind.num_channels()
     }
 
     pub(crate) fn grow(
@@ -190,6 +228,10 @@ impl InnerAtlas {
             },
         );
         queue.submit(Some(encoder.finish()));
+
+        // Glyphs staged but not yet uploaded are not in the old texture the blit
+        // copied; the next flush uploads them into the new one.
+        self.staging.grow(new_size);
 
         self.texture = new_texture;
         self.texture_view = self.texture.create_view(&TextureViewDescriptor::default());
@@ -304,6 +346,11 @@ impl TextAtlas {
             format,
             color_mode,
         }
+    }
+
+    pub(crate) fn flush_uploads(&mut self, queue: &Queue) {
+        self.mask_atlas.flush(queue);
+        self.color_atlas.flush(queue);
     }
 
     pub fn trim(&mut self) {
