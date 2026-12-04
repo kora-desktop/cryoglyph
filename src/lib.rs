@@ -4,6 +4,7 @@
 //! [cosmic-text]: https://github.com/pop-os/cosmic-text
 //! [etagere]: https://github.com/nical/etagere
 
+mod atlas_staging;
 mod cache;
 mod error;
 mod text_atlas;
