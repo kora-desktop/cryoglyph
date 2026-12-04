@@ -158,10 +158,6 @@ impl InnerAtlas {
         }
     }
 
-    pub fn num_channels(&self) -> usize {
-        self.kind.num_channels()
-    }
-
     pub(crate) fn grow(
         &mut self,
         device: &wgpu::Device,
