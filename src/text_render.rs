@@ -6,8 +6,7 @@ use std::{num::NonZeroU64, slice};
 use wgpu::util::StagingBelt;
 use wgpu::{
     Buffer, BufferDescriptor, BufferUsages, COPY_BUFFER_ALIGNMENT, CommandEncoder,
-    DepthStencilState, Device, Extent3d, MultisampleState, Origin3d, Queue, RenderPass,
-    RenderPipeline, TexelCopyBufferLayout, TexelCopyTextureInfo, TextureAspect,
+    DepthStencilState, Device, MultisampleState, Queue, RenderPass, RenderPipeline,
 };
 
 /// A text renderer that uses cached glyphs to render text into an existing render pass.
@@ -137,6 +136,7 @@ impl TextRenderer {
                                             cache,
                                             content_type,
                                         ) {
+                                            atlas.flush_uploads(queue);
                                             return Err(PrepareError::AtlasFull);
                                         }
 
@@ -146,28 +146,12 @@ impl TextRenderer {
                             };
                             let atlas_min = allocation.rectangle.min;
 
-                            queue.write_texture(
-                                TexelCopyTextureInfo {
-                                    texture: &inner.texture,
-                                    mip_level: 0,
-                                    origin: Origin3d {
-                                        x: atlas_min.x as u32,
-                                        y: atlas_min.y as u32,
-                                        z: 0,
-                                    },
-                                    aspect: TextureAspect::All,
-                                },
+                            inner.stage(
+                                atlas_min.x as u32,
+                                atlas_min.y as u32,
+                                width as u32,
+                                height as u32,
                                 &image.data,
-                                TexelCopyBufferLayout {
-                                    offset: 0,
-                                    bytes_per_row: Some(width as u32 * inner.num_channels() as u32),
-                                    rows_per_image: None,
-                                },
-                                Extent3d {
-                                    width: width as u32,
-                                    height: height as u32,
-                                    depth_or_array_layers: 1,
-                                },
                             );
 
                             (
@@ -272,6 +256,8 @@ impl TextRenderer {
                 }
             }
         }
+
+        atlas.flush_uploads(queue);
 
         self.glyphs_to_render = self.glyph_vertices.len() as u32;
 

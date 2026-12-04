@@ -5,8 +5,9 @@ use rustc_hash::FxHasher;
 use std::{collections::HashSet, hash::BuildHasherDefault};
 use wgpu::{
     BindGroup, DepthStencilState, Device, Extent3d, MultisampleState, Origin3d, Queue,
-    RenderPipeline, TexelCopyTextureInfo, Texture, TextureAspect, TextureDescriptor,
-    TextureDimension, TextureFormat, TextureUsages, TextureView, TextureViewDescriptor,
+    RenderPipeline, TexelCopyBufferLayout, TexelCopyTextureInfo, Texture, TextureAspect,
+    TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView,
+    TextureViewDescriptor,
 };
 
 type Hasher = BuildHasherDefault<FxHasher>;
@@ -21,6 +22,12 @@ pub(crate) struct InnerAtlas {
     pub glyph_cache: LruCache<CacheKey, GlyphDetails, Hasher>,
     pub glyphs_in_use: HashSet<CacheKey, Hasher>,
     pub max_texture_dimension_2d: u32,
+    /// CPU copy of the whole atlas, so a frame's new glyphs can go up in one
+    /// `write_texture` call covering their dirty rectangle.
+    shadow: Vec<u8>,
+    /// Rectangles (`[x0, y0, x1, y1]`, end exclusive) written to `shadow` and
+    /// not yet uploaded.
+    dirty: Vec<[u32; 4]>,
 }
 
 impl InnerAtlas {
@@ -78,7 +85,105 @@ impl InnerAtlas {
             glyph_cache,
             glyphs_in_use,
             max_texture_dimension_2d,
+            shadow: vec![0; size as usize * size as usize * kind.num_channels()],
+            dirty: Vec::new(),
         }
+    }
+
+    /// Copies a glyph bitmap into the CPU copy and marks its rectangle for
+    /// the next [`flush`](Self::flush). `data` holds `height` rows of
+    /// `width * num_channels` bytes.
+    pub(crate) fn stage(&mut self, x: u32, y: u32, width: u32, height: u32, data: &[u8]) {
+        let channels = self.num_channels();
+        let stride = self.size as usize * channels;
+        let row_len = width as usize * channels;
+
+        for row in 0..height as usize {
+            let Some(src) = data.get(row * row_len..(row + 1) * row_len) else {
+                break;
+            };
+            let dst = (y as usize + row) * stride + x as usize * channels;
+            self.shadow[dst..dst + row_len].copy_from_slice(src);
+        }
+
+        self.dirty.push([x, y, x + width, y + height]);
+    }
+
+    /// Uploads everything staged since the last flush. Usually one
+    /// `write_texture` call: each call costs a staging buffer and, on GLES, a
+    /// buffer-to-texture copy per row block, which dominated the first frame
+    /// when every glyph went up on its own.
+    pub(crate) fn flush(&mut self, queue: &Queue) {
+        if self.dirty.is_empty() {
+            return;
+        }
+        let mut rects = std::mem::take(&mut self.dirty);
+
+        let area = |r: &[u32; 4]| (r[2] - r[0]) as u64 * (r[3] - r[1]) as u64;
+        let bounds = rects.iter().fold([u32::MAX, u32::MAX, 0, 0], |b, r| {
+            [
+                b[0].min(r[0]),
+                b[1].min(r[1]),
+                b[2].max(r[2]),
+                b[3].max(r[3]),
+            ]
+        });
+        let staged: u64 = rects.iter().map(area).sum();
+        let bounds_bytes = area(&bounds) * self.num_channels() as u64;
+
+        // Scattered glyphs (holes left by eviction) would make the bounding
+        // rectangle mostly unchanged texels, so split those into row bands.
+        if bounds_bytes <= 256 * 1024 || area(&bounds) <= staged * 4 {
+            self.upload(queue, bounds);
+            return;
+        }
+
+        rects.sort_unstable_by_key(|r| r[1]);
+        let mut band = rects[0];
+        for r in &rects[1..] {
+            if r[1] < band[3] {
+                band = [
+                    band[0].min(r[0]),
+                    band[1],
+                    band[2].max(r[2]),
+                    band[3].max(r[3]),
+                ];
+            } else {
+                self.upload(queue, band);
+                band = *r;
+            }
+        }
+        self.upload(queue, band);
+    }
+
+    fn upload(&self, queue: &Queue, rect: [u32; 4]) {
+        let channels = self.num_channels();
+        let stride = self.size as usize * channels;
+        let offset = rect[1] as usize * stride + rect[0] as usize * channels;
+
+        queue.write_texture(
+            TexelCopyTextureInfo {
+                texture: &self.texture,
+                mip_level: 0,
+                origin: Origin3d {
+                    x: rect[0],
+                    y: rect[1],
+                    z: 0,
+                },
+                aspect: TextureAspect::All,
+            },
+            &self.shadow[offset..],
+            TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(stride as u32),
+                rows_per_image: None,
+            },
+            Extent3d {
+                width: rect[2] - rect[0],
+                height: rect[3] - rect[1],
+                depth_or_array_layers: 1,
+            },
+        );
     }
 
     pub(crate) fn try_allocate(&mut self, width: usize, height: usize) -> Option<Allocation> {
@@ -190,6 +295,17 @@ impl InnerAtlas {
             },
         );
         queue.submit(Some(encoder.finish()));
+
+        // Glyphs staged but not yet uploaded are not in the old texture the
+        // blit copied; the next flush uploads them from the CPU copy into the
+        // new one, at the same coordinates.
+        let channels = self.num_channels();
+        let mut shadow = vec![0; new_size as usize * new_size as usize * channels];
+        let (old_stride, new_stride) = (old_size as usize * channels, new_size as usize * channels);
+        for (row, src) in self.shadow.chunks_exact(old_stride).enumerate() {
+            shadow[row * new_stride..row * new_stride + old_stride].copy_from_slice(src);
+        }
+        self.shadow = shadow;
 
         self.texture = new_texture;
         self.texture_view = self.texture.create_view(&TextureViewDescriptor::default());
@@ -304,6 +420,11 @@ impl TextAtlas {
             format,
             color_mode,
         }
+    }
+
+    pub(crate) fn flush_uploads(&mut self, queue: &Queue) {
+        self.mask_atlas.flush(queue);
+        self.color_atlas.flush(queue);
     }
 
     pub fn trim(&mut self) {
