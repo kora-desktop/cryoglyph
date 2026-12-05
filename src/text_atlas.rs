@@ -24,6 +24,8 @@ pub(crate) struct InnerAtlas {
     pub size: u32,
     pub glyph_cache: LruCache<CacheKey, GlyphDetails, Hasher>,
     pub glyphs_in_use: HashSet<CacheKey, Hasher>,
+    /// Glyphs dropped to make room since the stats were last taken.
+    pub(crate) evictions: u64,
     pub max_texture_dimension_2d: u32,
     /// CPU copy of the atlas and what was written to it since the last upload.
     staging: Staging,
@@ -83,6 +85,7 @@ impl InnerAtlas {
             size,
             glyph_cache,
             glyphs_in_use,
+            evictions: 0,
             max_texture_dimension_2d,
             staging: Staging::new(size, kind.num_channels()),
         }
@@ -155,6 +158,7 @@ impl InnerAtlas {
 
             let (_, value) = self.glyph_cache.pop_lru().unwrap();
             self.packer.deallocate(value.atlas_id.unwrap());
+            self.evictions += 1;
         }
     }
 
@@ -296,9 +300,40 @@ pub enum ColorMode {
     Web,
 }
 
+/// How a [`TextAtlas`] served the glyphs prepared since its stats were last
+/// taken.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AtlasStats {
+    /// Glyphs already in the atlas.
+    pub hits: u64,
+    /// Glyphs rasterized and uploaded.
+    pub misses: u64,
+    /// Bytes of glyph images uploaded.
+    pub uploaded_bytes: u64,
+    /// Glyphs dropped to make room for others.
+    pub evictions: u64,
+    /// Times an atlas texture grew.
+    pub grows: u64,
+}
+
+impl AtlasStats {
+    /// The share of glyphs found in the atlas, from 0 to 1; 1 when none were
+    /// prepared.
+    pub fn hit_rate(&self) -> f64 {
+        let total = self.hits + self.misses;
+
+        if total == 0 {
+            1.0
+        } else {
+            self.hits as f64 / total as f64
+        }
+    }
+}
+
 /// An atlas containing a cache of rasterized glyphs that can be rendered.
 pub struct TextAtlas {
     cache: Cache,
+    pub(crate) stats: AtlasStats,
     pub(crate) bind_group: BindGroup,
     pub(crate) color_atlas: InnerAtlas,
     pub(crate) mask_atlas: InnerAtlas,
@@ -340,6 +375,7 @@ impl TextAtlas {
 
         Self {
             cache: cache.clone(),
+            stats: AtlasStats::default(),
             bind_group,
             color_atlas,
             mask_atlas,
@@ -358,6 +394,25 @@ impl TextAtlas {
         self.color_atlas.trim();
     }
 
+    /// How the atlas served glyphs since [`Self::take_stats`] was last called.
+    pub fn stats(&self) -> AtlasStats {
+        AtlasStats {
+            evictions: self.stats.evictions
+                + self.mask_atlas.evictions
+                + self.color_atlas.evictions,
+            ..self.stats
+        }
+    }
+
+    /// Returns [`Self::stats`] and starts counting again.
+    pub fn take_stats(&mut self) -> AtlasStats {
+        let stats = self.stats();
+        self.stats = AtlasStats::default();
+        self.mask_atlas.evictions = 0;
+        self.color_atlas.evictions = 0;
+        stats
+    }
+
     pub(crate) fn grow(
         &mut self,
         device: &wgpu::Device,
@@ -372,6 +427,7 @@ impl TextAtlas {
         };
 
         if did_grow {
+            self.stats.grows += 1;
             self.rebind(device);
         }
 

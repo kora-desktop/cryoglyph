@@ -95,12 +95,15 @@ impl TextRenderer {
                     let details = if let Some(details) =
                         atlas.mask_atlas.glyph_cache.get(&cache_key)
                     {
+                        atlas.stats.hits += 1;
                         atlas.mask_atlas.glyphs_in_use.insert(cache_key);
                         details
                     } else if let Some(details) = atlas.color_atlas.glyph_cache.get(&cache_key) {
+                        atlas.stats.hits += 1;
                         atlas.color_atlas.glyphs_in_use.insert(cache_key);
                         details
                     } else {
+                        atlas.stats.misses += 1;
                         let Some(image) =
                             cache.get_image_uncached(font_system, physical_glyph.cache_key)
                         else {
@@ -120,6 +123,10 @@ impl TextRenderer {
                         let height = image.placement.height as usize;
 
                         let should_rasterize = width > 0 && height > 0;
+
+                        if should_rasterize {
+                            atlas.stats.uploaded_bytes += image.data.len() as u64;
+                        }
 
                         let (gpu_cache, atlas_id, inner) = if should_rasterize {
                             let mut inner = atlas.inner_for_content_mut(content_type);
