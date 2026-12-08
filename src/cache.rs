@@ -23,7 +23,7 @@ pub struct Cache(Arc<Inner>);
 struct Inner {
     sampler: Sampler,
     shader: ShaderModule,
-    vertex_buffers: [wgpu::VertexBufferLayout<'static>; 1],
+    vertex_buffers: [Option<wgpu::VertexBufferLayout<'static>>; 1],
     atlas_layout: BindGroupLayout,
     uniforms_layout: BindGroupLayout,
     pipeline_layout: PipelineLayout,
@@ -146,14 +146,14 @@ impl Cache {
 
         let pipeline_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
             label: None,
-            bind_group_layouts: &[&atlas_layout, &uniforms_layout],
+            bind_group_layouts: &[Some(&atlas_layout), Some(&uniforms_layout)],
             immediate_size: 0,
         });
 
         Self(Arc::new(Inner {
             sampler,
             shader,
-            vertex_buffers: [vertex_buffer_layout],
+            vertex_buffers: [Some(vertex_buffer_layout)],
             uniforms_layout,
             atlas_layout,
             pipeline_layout,
