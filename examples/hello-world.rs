@@ -6,8 +6,8 @@ use std::sync::Arc;
 use wgpu::{
     CommandEncoderDescriptor, CompositeAlphaMode, DeviceDescriptor, Instance, InstanceDescriptor,
     LoadOp, MultisampleState, Operations, PresentMode, RenderPassColorAttachment,
-    RenderPassDescriptor, RequestAdapterOptions, SurfaceConfiguration, TextureFormat,
-    TextureUsages, TextureViewDescriptor,
+    RenderPassDescriptor, RequestAdapterOptions, SurfaceColorSpace, SurfaceConfiguration,
+    TextureFormat, TextureUsages, TextureViewDescriptor,
 };
 use winit::{dpi::LogicalSize, event::WindowEvent, event_loop::EventLoop, window::Window};
 
@@ -43,7 +43,7 @@ impl WindowState {
         let scale_factor = window.scale_factor();
 
         // Set up surface
-        let instance = Instance::new(&InstanceDescriptor::default());
+        let instance = Instance::new(InstanceDescriptor::new_without_display_handle());
         let adapter = instance
             .request_adapter(&RequestAdapterOptions::default())
             .await
@@ -63,6 +63,7 @@ impl WindowState {
             width: physical_size.width,
             height: physical_size.height,
             present_mode: PresentMode::Fifo,
+            color_space: SurfaceColorSpace::Auto,
             alpha_mode: CompositeAlphaMode::Opaque,
             view_formats: vec![],
             desired_maximum_frame_latency: 2,
@@ -195,7 +196,18 @@ impl winit::application::ApplicationHandler for Application {
                     )
                     .unwrap();
 
-                let frame = surface.get_current_texture().unwrap();
+                let frame = match surface.get_current_texture() {
+                    wgpu::CurrentSurfaceTexture::Success(frame) => frame,
+                    wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
+                        surface.configure(&device, &surface_config);
+                        frame
+                    }
+                    wgpu::CurrentSurfaceTexture::Outdated => {
+                        window.request_redraw();
+                        return;
+                    }
+                    _ => return,
+                };
                 let view = frame.texture.create_view(&TextureViewDescriptor::default());
 
                 {
@@ -220,7 +232,7 @@ impl winit::application::ApplicationHandler for Application {
                 }
 
                 queue.submit(Some(encoder.finish()));
-                frame.present();
+                queue.present(frame);
 
                 atlas.trim();
             }

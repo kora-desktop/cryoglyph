@@ -389,7 +389,12 @@ fn create_oversized_buffer(
         usage,
         mapped_at_creation: true,
     });
-    buffer.slice(..).get_mapped_range_mut()[..contents.len()].copy_from_slice(contents);
+    buffer
+        .slice(..)
+        .get_mapped_range_mut()
+        .expect("a buffer mapped at creation is writable")
+        .slice(..contents.len())
+        .copy_from_slice(contents);
     buffer.unmap();
     (buffer, size)
 }
