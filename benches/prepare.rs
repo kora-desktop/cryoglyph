@@ -85,7 +85,7 @@ fn run_bench(ctx: &mut Criterion) {
                 let text_areas: Vec<TextArea> = buffers
                     .iter()
                     .map(|b| TextArea {
-                        buffer: b,
+                        text: b.layout_runs(),
                         left: 0.0,
                         top: 0.0,
                         scale: 1.0,
