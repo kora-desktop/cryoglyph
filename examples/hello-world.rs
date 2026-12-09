@@ -63,10 +63,10 @@ impl WindowState {
             width: physical_size.width,
             height: physical_size.height,
             present_mode: PresentMode::Fifo,
-            color_space: SurfaceColorSpace::Auto,
             alpha_mode: CompositeAlphaMode::Opaque,
             view_formats: vec![],
             desired_maximum_frame_latency: 2,
+            color_space: SurfaceColorSpace::Auto,
         };
         surface.configure(&device, &surface_config);
 
@@ -159,6 +159,9 @@ impl winit::application::ApplicationHandler for Application {
                 surface.configure(&device, &surface_config);
                 window.request_redraw();
             }
+            WindowEvent::Occluded(false) => {
+                window.request_redraw();
+            }
             WindowEvent::RedrawRequested => {
                 viewport.update(
                     &queue,
@@ -180,7 +183,7 @@ impl winit::application::ApplicationHandler for Application {
                         atlas,
                         viewport,
                         [TextArea {
-                            buffer: text_buffer,
+                            text: text_buffer.layout_runs(),
                             left: 10.0,
                             top: 10.0,
                             scale: 1.0,
