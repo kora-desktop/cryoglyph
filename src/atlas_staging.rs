@@ -30,6 +30,10 @@ impl Staging {
     }
 
     /// Bytes from one texel row to the next.
+    pub(crate) fn channels(&self) -> usize {
+        self.channels
+    }
+
     pub(crate) fn stride(&self) -> usize {
         self.size as usize * self.channels
     }

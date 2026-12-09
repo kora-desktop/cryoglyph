@@ -17,6 +17,7 @@ pub struct TextRenderer {
     pipeline: RenderPipeline,
     glyph_vertices: Vec<GlyphToRender>,
     glyphs_to_render: u32,
+    glyph_px: u64,
 }
 
 impl TextRenderer {
@@ -44,6 +45,7 @@ impl TextRenderer {
             pipeline,
             glyph_vertices: Vec::new(),
             glyphs_to_render: 0,
+            glyph_px: 0,
         }
     }
 
@@ -270,6 +272,8 @@ impl TextRenderer {
         atlas.flush_uploads(queue);
 
         self.glyphs_to_render = self.glyph_vertices.len() as u32;
+        self.glyph_px = self.glyph_vertices.iter().map(|g| u64::from(g.dim[0]) * u64::from(g.dim[1])).sum();
+        crate::lab_stats::prepared();
 
         let will_render = !self.glyph_vertices.is_empty();
         if !will_render {
@@ -354,6 +358,7 @@ impl TextRenderer {
         pass.set_bind_group(0, &atlas.bind_group, &[]);
         pass.set_bind_group(1, &viewport.bind_group, &[]);
         pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
+        crate::lab_stats::drew(self.glyphs_to_render, self.glyph_px);
         pass.draw(0..4, 0..self.glyphs_to_render);
 
         Ok(())

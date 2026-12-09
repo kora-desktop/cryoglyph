@@ -10,6 +10,7 @@ mod error;
 mod text_atlas;
 mod text_render;
 mod viewport;
+pub mod lab_stats;
 
 pub use cache::Cache;
 pub use error::{PrepareError, RenderError};

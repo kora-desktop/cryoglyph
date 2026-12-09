@@ -102,6 +102,7 @@ impl InnerAtlas {
     /// `write_texture` calls as keep the copied area small: usually one.
     pub(crate) fn flush(&mut self, queue: &Queue) {
         for rect in self.staging.take_uploads() {
+            crate::lab_stats::uploaded(u64::from(rect[2] - rect[0]) * u64::from(rect[3] - rect[1]) * self.staging.channels() as u64);
             queue.write_texture(
                 TexelCopyTextureInfo {
                     texture: &self.texture,
