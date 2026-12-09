@@ -47,6 +47,10 @@ pub(crate) struct GlyphDetails {
     atlas_id: Option<AllocId>,
     top: i16,
     left: i16,
+    /// The atlas `generation` in which this glyph was last touched by `prepare`. A glyph is
+    /// considered in use for the current frame (and not evictable) while this equals the atlas's
+    /// current `generation`.
+    last_used: usize,
 }
 
 #[repr(C)]
@@ -103,10 +107,9 @@ impl Default for TextBounds {
 }
 
 /// A text area containing text to be rendered along with its overflow behavior.
-#[derive(Clone)]
 pub struct TextArea<'a> {
     /// The buffer containing the text to be rendered.
-    pub buffer: &'a Buffer,
+    pub text: LayoutRunIter<'a>,
     /// The left edge of the buffer.
     pub left: f32,
     /// The top edge of the buffer.
