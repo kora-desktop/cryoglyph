@@ -10,7 +10,7 @@ license = "MIT OR Apache-2.0 OR Zlib"
 [dependencies]
 wgpu = { git = "https://github.com/playtron-os/wgpu.git", rev = "770860d1d5ef9080321086cde23d6e3a08c4741b", default-features = false, features = ["wgsl"] }
 etagere = "0.2"
-cosmic-text = { git = "https://github.com/playtron-os/cosmic-text.git", rev = "b5b67e762e5e433db739104e3adb62eca9d17f7e" }
+cosmic-text = { git = "https://github.com/playtron-os/cosmic-text.git", rev = "ed3f7d6c6730b0a110c1568b89acac48a95ee48c" }
 lru = { version = "0.16", default-features = false }
 rustc-hash = "2"
 
