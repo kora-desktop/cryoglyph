@@ -8,7 +8,7 @@ repository = "https://github.com/iced-rs/cryoglyph"
 license = "MIT OR Apache-2.0 OR Zlib"
 
 [dependencies]
-wgpu = { git = "https://github.com/playtron-os/wgpu.git", rev = "ea00735bb0a8a79cb9ea030a9a306ee8483c2c1e", default-features = false, features = ["wgsl"] }
+wgpu = { git = "https://github.com/playtron-os/wgpu.git", rev = "464d34433417572ce8d80935ba11b84ce00b2df3", default-features = false, features = ["wgsl"] }
 etagere = "0.3"
 cosmic-text = { git = "https://github.com/playtron-os/cosmic-text.git", rev = "24765cbb3ba99dc001d82ee96cf773bd71bb7a22" }
 lru = { version = "0.18.2", default-features = false }
@@ -17,12 +17,12 @@ rustc-hash = "2"
 # The text shader is parsed at build time (see build.rs) and ships as a naga module.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 bincode = "1.3"
-naga = { git = "https://github.com/playtron-os/wgpu.git", rev = "ea00735bb0a8a79cb9ea030a9a306ee8483c2c1e", features = ["serialize", "deserialize"] }
-wgpu = { git = "https://github.com/playtron-os/wgpu.git", rev = "ea00735bb0a8a79cb9ea030a9a306ee8483c2c1e", default-features = false, features = ["naga-ir"] }
+naga = { git = "https://github.com/playtron-os/wgpu.git", rev = "464d34433417572ce8d80935ba11b84ce00b2df3", features = ["serialize", "deserialize"] }
+wgpu = { git = "https://github.com/playtron-os/wgpu.git", rev = "464d34433417572ce8d80935ba11b84ce00b2df3", default-features = false, features = ["naga-ir"] }
 
 [build-dependencies]
 bincode = "1.3"
-naga = { git = "https://github.com/playtron-os/wgpu.git", rev = "ea00735bb0a8a79cb9ea030a9a306ee8483c2c1e", features = ["serialize", "wgsl-in"] }
+naga = { git = "https://github.com/playtron-os/wgpu.git", rev = "464d34433417572ce8d80935ba11b84ce00b2df3", features = ["serialize", "wgsl-in"] }
 
 [dev-dependencies]
 winit = "0.30"
