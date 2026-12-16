@@ -62,6 +62,8 @@ pub(crate) struct GlyphToRender {
     color: u32,
     content_type_with_srgb: [u16; 2],
     depth: f32,
+    clip: [f32; 4],
+    radii: [f32; 4],
 }
 
 /// The screen resolution to use when rendering text.
@@ -106,6 +108,16 @@ impl Default for TextBounds {
     }
 }
 
+/// A clip with rounded corners, in physical pixels. What of a glyph falls outside it is cut in
+/// the shader, smoothly along the curves.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RoundedBounds {
+    /// The left, top, width and height of the clip.
+    pub bounds: [f32; 4],
+    /// The radii of its corners, clockwise from the top left.
+    pub radii: [f32; 4],
+}
+
 /// A text area containing text to be rendered along with its overflow behavior.
 pub struct TextArea<'a> {
     /// The buffer containing the text to be rendered.
@@ -121,4 +133,6 @@ pub struct TextArea<'a> {
     pub bounds: TextBounds,
     // The default color of the text area.
     pub default_color: Color,
+    /// A rounded clip that cuts the glyphs too, on top of `bounds`.
+    pub rounded: Option<RoundedBounds>,
 }
