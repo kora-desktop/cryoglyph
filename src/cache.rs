@@ -28,6 +28,7 @@ struct Inner {
     uniforms_layout: BindGroupLayout,
     pipeline_layout: PipelineLayout,
     pipeline_cache: Option<PipelineCache>,
+    #[allow(clippy::type_complexity)]
     cache: Mutex<
         Vec<(
             TextureFormat,
