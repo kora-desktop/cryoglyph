@@ -194,6 +194,7 @@ impl winit::application::ApplicationHandler for Application {
                                 bottom: 160,
                             },
                             default_color: Color::rgb(255, 255, 255),
+                            rounded: None,
                         }],
                         swash_cache,
                     )
