@@ -156,7 +156,7 @@ impl winit::application::ApplicationHandler for Application {
             WindowEvent::Resized(size) => {
                 surface_config.width = size.width;
                 surface_config.height = size.height;
-                surface.configure(&device, &surface_config);
+                surface.configure(device, surface_config);
                 window.request_redraw();
             }
             WindowEvent::Occluded(false) => {
@@ -164,7 +164,7 @@ impl winit::application::ApplicationHandler for Application {
             }
             WindowEvent::RedrawRequested => {
                 viewport.update(
-                    &queue,
+                    queue,
                     Resolution {
                         width: surface_config.width,
                         height: surface_config.height,
@@ -194,6 +194,7 @@ impl winit::application::ApplicationHandler for Application {
                                 bottom: 160,
                             },
                             default_color: Color::rgb(255, 255, 255),
+                            rounded: None,
                         }],
                         swash_cache,
                     )
@@ -202,7 +203,7 @@ impl winit::application::ApplicationHandler for Application {
                 let frame = match surface.get_current_texture() {
                     wgpu::CurrentSurfaceTexture::Success(frame) => frame,
                     wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
-                        surface.configure(&device, &surface_config);
+                        surface.configure(device, surface_config);
                         frame
                     }
                     wgpu::CurrentSurfaceTexture::Outdated => {
@@ -231,7 +232,7 @@ impl winit::application::ApplicationHandler for Application {
                         multiview_mask: None,
                     });
 
-                    text_renderer.render(&atlas, &viewport, &mut pass).unwrap();
+                    text_renderer.render(atlas, viewport, &mut pass).unwrap();
                 }
 
                 queue.submit(Some(encoder.finish()));

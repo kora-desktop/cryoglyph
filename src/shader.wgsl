@@ -6,6 +6,8 @@ struct VertexInput {
     @location(3) color: u32,
     @location(4) content_type_with_srgb: u32,
     @location(5) depth: f32,
+    @location(6) clip: vec4<f32>,
+    @location(7) radii: vec4<f32>,
 }
 
 struct VertexOutput {
@@ -13,6 +15,8 @@ struct VertexOutput {
     @location(0) color: vec4<f32>,
     @location(1) uv: vec2<f32>,
     @location(2) @interpolate(flat) content_type: u32,
+    @location(3) @interpolate(flat) clip: vec4<f32>,
+    @location(4) @interpolate(flat) radii: vec4<f32>,
 };
 
 // The vertex output without `@invariant`: GLSL ES only lets outputs be invariant, and
@@ -22,6 +26,8 @@ struct FragmentInput {
     @location(0) color: vec4<f32>,
     @location(1) uv: vec2<f32>,
     @location(2) @interpolate(flat) content_type: u32,
+    @location(3) @interpolate(flat) clip: vec4<f32>,
+    @location(4) @interpolate(flat) radii: vec4<f32>,
 };
 
 struct Params {
@@ -115,20 +121,43 @@ fn vs_main(in_vert: VertexInput) -> VertexOutput {
     }
 
     vert_output.content_type = content_type;
+    vert_output.clip = in_vert.clip;
+    vert_output.radii = in_vert.radii;
 
     vert_output.uv = vec2<f32>(uv) / vec2<f32>(dim);
 
     return vert_output;
 }
 
+// How much of the pixel at `position` is inside the rounded clip.
+fn inside_clip(position: vec2<f32>, clip: vec4<f32>, radii: vec4<f32>) -> f32 {
+    if all(radii == vec4<f32>(0.0)) {
+        return 1.0;
+    }
+    let half_size = clip.zw * 0.5;
+    let from_center = position - clip.xy - half_size;
+    let left = from_center.x < 0.0;
+    let top = from_center.y < 0.0;
+    let radius = select(
+        select(radii.z, radii.w, left),
+        select(radii.y, radii.x, left),
+        top
+    );
+    let q = abs(from_center) - half_size + vec2<f32>(radius);
+    let distance = min(max(q.x, q.y), 0.0) + length(max(q, vec2<f32>(0.0))) - radius;
+    return clamp(0.5 - distance, 0.0, 1.0);
+}
+
 @fragment
 fn fs_main(in_frag: FragmentInput) -> @location(0) vec4<f32> {
+    let inside = inside_clip(in_frag.position.xy, in_frag.clip, in_frag.radii);
     switch in_frag.content_type {
         case 0u: {
-            return textureSampleLevel(color_atlas_texture, atlas_sampler, in_frag.uv, 0.0);
+            let color = textureSampleLevel(color_atlas_texture, atlas_sampler, in_frag.uv, 0.0);
+            return vec4<f32>(color.rgb, color.a * inside);
         }
         case 1u: {
-            return vec4<f32>(in_frag.color.rgb, in_frag.color.a * textureSampleLevel(mask_atlas_texture, atlas_sampler, in_frag.uv, 0.0).x);
+            return vec4<f32>(in_frag.color.rgb, in_frag.color.a * inside * textureSampleLevel(mask_atlas_texture, atlas_sampler, in_frag.uv, 0.0).x);
         }
         default: {
             return vec4<f32>(0.0);
