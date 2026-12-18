@@ -12,6 +12,7 @@ wgpu = { git = "https://github.com/kora-desktop/wgpu.git", rev = "82968e51ddd268
 etagere = "0.3"
 cosmic-text = { git = "https://github.com/kora-desktop/cosmic-text.git", rev = "23229737e3501e7a9d9f1f100250ecffafd404f3" }
 lru = { version = "0.18.2", default-features = false }
+log = "0.4"
 rustc-hash = "2"
 
 # The text shader is parsed at build time (see build.rs) and ships as a naga module.
@@ -27,6 +28,8 @@ naga = { git = "https://github.com/kora-desktop/wgpu.git", rev = "82968e51ddd268
 [dev-dependencies]
 winit = "0.30"
 pollster = "0.4"
+# The tests that draw need a backend.
+wgpu = { git = "https://github.com/kora-desktop/wgpu.git", rev = "82968e51ddd2688192d2ee68c9211cfd05119488", default-features = false, features = ["vulkan", "gles"] }
 criterion = { version = "0.5", features = ["html_reports"] }
 
 [[bench]]

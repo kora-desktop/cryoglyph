@@ -34,7 +34,7 @@ struct Inner {
             TextureFormat,
             MultisampleState,
             Option<DepthStencilState>,
-            RenderPipeline,
+            Option<RenderPipeline>,
         )>,
     >,
 }
@@ -210,63 +210,141 @@ impl Cache {
         })
     }
 
+    /// The text pipeline for a target, built under error scopes of its own: drawing with one the
+    /// driver refused would void every command of the frame. A refused one is built again
+    /// without the pipeline cache, then from the WGSL source; `None` when all are refused.
     pub(crate) fn get_or_create_pipeline(
         &self,
         device: &Device,
         format: TextureFormat,
         multisample: MultisampleState,
         depth_stencil: Option<DepthStencilState>,
-    ) -> RenderPipeline {
+    ) -> Option<RenderPipeline> {
         let Inner {
             cache,
-            pipeline_layout,
             pipeline_cache,
             shader,
-            vertex_buffers,
             ..
         } = self.0.deref();
 
         let mut cache = cache.lock().expect("Write pipeline cache");
 
-        cache
+        if let Some((.., pipeline)) = cache
             .iter()
             .find(|(fmt, ms, ds, _)| fmt == &format && ms == &multisample && ds == &depth_stencil)
-            .map(|(_, _, _, p)| p.clone())
-            .unwrap_or_else(|| {
-                let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
-                    label: Some("glyphon pipeline"),
-                    layout: Some(pipeline_layout),
-                    vertex: VertexState {
-                        module: shader,
-                        entry_point: Some("vs_main"),
-                        buffers: vertex_buffers,
-                        compilation_options: PipelineCompilationOptions::default(),
-                    },
-                    fragment: Some(FragmentState {
-                        module: shader,
-                        entry_point: Some("fs_main"),
-                        targets: &[Some(ColorTargetState {
-                            format,
-                            blend: Some(BLEND),
-                            write_mask: ColorWrites::default(),
-                        })],
-                        compilation_options: PipelineCompilationOptions::default(),
-                    }),
-                    primitive: PrimitiveState {
-                        topology: PrimitiveTopology::TriangleStrip,
-                        ..PrimitiveState::default()
-                    },
-                    depth_stencil: depth_stencil.clone(),
+        {
+            return pipeline.clone();
+        }
+
+        let build = |shader: &ShaderModule, pipeline_cache: Option<&PipelineCache>| {
+            refusable(device, || {
+                self.build_pipeline(
+                    device,
+                    shader,
+                    pipeline_cache,
+                    format,
                     multisample,
-                    multiview_mask: None,
-                    cache: pipeline_cache.as_ref(),
-                });
-
-                cache.push((format, multisample, depth_stencil, pipeline.clone()));
-
-                pipeline
+                    depth_stencil.clone(),
+                )
             })
-            .clone()
+        };
+        let pipeline = build(shader, pipeline_cache.as_ref())
+            .or_else(|| {
+                log::warn!("the GPU refused the text pipeline, building it without the cache");
+                build(shader, None)
+            })
+            .or_else(|| {
+                log::warn!("the GPU refused the text pipeline, building it from its source");
+                let wgsl = refusable(device, || {
+                    device.create_shader_module(ShaderModuleDescriptor {
+                        label: Some("glyphon shader from source"),
+                        source: ShaderSource::Wgsl(Cow::Borrowed(SHADER_WGSL)),
+                    })
+                })?;
+                build(&wgsl, None)
+            });
+        if pipeline.is_none() {
+            log::error!("the GPU refused every text pipeline for {format:?}: text is left out");
+        }
+
+        cache.push((format, multisample, depth_stencil, pipeline.clone()));
+        pipeline
+    }
+
+    fn build_pipeline(
+        &self,
+        device: &Device,
+        shader: &ShaderModule,
+        pipeline_cache: Option<&PipelineCache>,
+        format: TextureFormat,
+        multisample: MultisampleState,
+        depth_stencil: Option<DepthStencilState>,
+    ) -> RenderPipeline {
+        let Inner {
+            pipeline_layout,
+            vertex_buffers,
+            ..
+        } = self.0.deref();
+
+        device.create_render_pipeline(&RenderPipelineDescriptor {
+            label: Some("glyphon pipeline"),
+            layout: Some(pipeline_layout),
+            vertex: VertexState {
+                module: shader,
+                entry_point: Some("vs_main"),
+                buffers: vertex_buffers,
+                compilation_options: PipelineCompilationOptions::default(),
+            },
+            fragment: Some(FragmentState {
+                module: shader,
+                entry_point: Some("fs_main"),
+                targets: &[Some(ColorTargetState {
+                    format,
+                    blend: Some(BLEND),
+                    write_mask: ColorWrites::default(),
+                })],
+                compilation_options: PipelineCompilationOptions::default(),
+            }),
+            primitive: PrimitiveState {
+                topology: PrimitiveTopology::TriangleStrip,
+                ..PrimitiveState::default()
+            },
+            depth_stencil,
+            multisample,
+            multiview_mask: None,
+            cache: pipeline_cache,
+        })
+    }
+}
+
+/// Runs `new` under error scopes of its own. `None` when the driver refused what it built.
+fn refusable<T>(device: &Device, new: impl FnOnce() -> T) -> Option<T> {
+    // WebGPU reports the error later, to the device's uncaptured error handler.
+    if device.adapter_info().backend == wgpu::Backend::BrowserWebGpu {
+        return Some(new());
+    }
+
+    let scopes = [wgpu::ErrorFilter::Validation, wgpu::ErrorFilter::Internal]
+        .map(|filter| device.push_error_scope(filter));
+    let built = new();
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    tests::provoke(device);
+
+    let mut refused = false;
+    for scope in scopes.into_iter().rev() {
+        refused |= ready(scope.pop()).is_some();
+    }
+    (!refused).then_some(built)
+}
+
+/// The output of a future that is ready at once, as popping an error scope is on every backend
+/// but WebGPU.
+fn ready<T>(future: impl std::future::Future<Output = Option<T>>) -> Option<T> {
+    let mut future = std::pin::pin!(future);
+    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+    match future.as_mut().poll(&mut context) {
+        std::task::Poll::Ready(output) => output,
+        std::task::Poll::Pending => None,
     }
 }
 
@@ -303,6 +381,83 @@ const BLEND: BlendState = BlendState {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
+    use std::cell::Cell;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    thread_local! {
+        static REFUSE: Cell<u32> = const { Cell::new(0) };
+    }
+
+    /// Makes the driver refuse the next builds on this thread, as many as [`REFUSE`] holds,
+    /// through a real error in their scope.
+    pub(super) fn provoke(device: &Device) {
+        let left = REFUSE.get();
+        if left > 0 {
+            REFUSE.set(left - 1);
+            // Mapped at creation, a size that is not a multiple of four is invalid.
+            let _ = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("cryoglyph refused on purpose"),
+                size: 3,
+                usage: wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: true,
+            });
+        }
+    }
+
+    /// A device, and how many errors reached it outside a scope.
+    fn device() -> (Device, Arc<AtomicU32>) {
+        let instance =
+            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+        let adapter =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+                .expect("a GPU adapter");
+        let (device, _queue) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+                .expect("a device");
+        let errors = Arc::new(AtomicU32::new(0));
+        let counted = errors.clone();
+        device.on_uncaptured_error(Arc::new(move |_| {
+            let _ = counted.fetch_add(1, Ordering::SeqCst);
+        }));
+        (device, errors)
+    }
+
+    fn pipeline(cache: &Cache, device: &Device, format: TextureFormat) -> Option<RenderPipeline> {
+        cache.get_or_create_pipeline(device, format, MultisampleState::default(), None)
+    }
+
+    /// A refused text pipeline is built again, without the cache, then from its source.
+    #[test]
+    #[ignore = "draws on a GPU"]
+    fn a_refused_text_pipeline_is_built_again() {
+        let (device, errors) = device();
+        let cache = Cache::new(&device);
+
+        REFUSE.set(1);
+        assert!(pipeline(&cache, &device, TextureFormat::Rgba8UnormSrgb).is_some());
+        REFUSE.set(2);
+        assert!(pipeline(&cache, &device, TextureFormat::Bgra8UnormSrgb).is_some());
+
+        assert_eq!(REFUSE.get(), 0);
+        assert_eq!(errors.load(Ordering::SeqCst), 0);
+    }
+
+    /// When every way to build it is refused, there is no pipeline to void the frame with.
+    #[test]
+    #[ignore = "draws on a GPU"]
+    fn a_text_pipeline_refused_every_way_is_left_out() {
+        let (device, errors) = device();
+        let cache = Cache::new(&device);
+
+        REFUSE.set(3);
+        assert!(pipeline(&cache, &device, TextureFormat::Rgba8UnormSrgb).is_none());
+        // It is not built again for every text renderer.
+        REFUSE.set(1);
+        assert!(pipeline(&cache, &device, TextureFormat::Rgba8UnormSrgb).is_none());
+        REFUSE.set(0);
+
+        assert_eq!(errors.load(Ordering::SeqCst), 0);
+    }
 
     /// The built module is the one the WGSL parses into, so every renderer draws the same pixels.
     #[test]
