@@ -28,6 +28,7 @@ struct Inner {
     uniforms_layout: BindGroupLayout,
     pipeline_layout: PipelineLayout,
     pipeline_cache: Option<PipelineCache>,
+    #[allow(clippy::type_complexity)]
     cache: Mutex<
         Vec<(
             TextureFormat,
@@ -94,6 +95,16 @@ impl Cache {
                     format: VertexFormat::Float32,
                     offset: mem::size_of::<u32>() as u64 * 6,
                     shader_location: 5,
+                },
+                wgpu::VertexAttribute {
+                    format: VertexFormat::Float32x4,
+                    offset: mem::size_of::<u32>() as u64 * 7,
+                    shader_location: 6,
+                },
+                wgpu::VertexAttribute {
+                    format: VertexFormat::Float32x4,
+                    offset: mem::size_of::<u32>() as u64 * 11,
+                    shader_location: 7,
                 },
             ],
         };
@@ -236,7 +247,7 @@ impl Cache {
                         entry_point: Some("fs_main"),
                         targets: &[Some(ColorTargetState {
                             format,
-                            blend: Some(BlendState::ALPHA_BLENDING),
+                            blend: Some(BLEND),
                             write_mask: ColorWrites::default(),
                         })],
                         compilation_options: PipelineCompilationOptions::default(),
@@ -272,6 +283,22 @@ fn shader_source() -> ShaderSource<'static> {
 
     ShaderSource::Wgsl(Cow::Borrowed(SHADER_WGSL))
 }
+
+/// Straight alpha "over", with the alpha written as `src * (1 - dst) + dst`, which equals
+/// `src + dst * (1 - src)`, so every pixel reads the one under it: RADV on RDNA 3.5 sometimes
+/// drops the writes of opaque pixels next to anti-aliased ones in the same draw.
+const BLEND: BlendState = BlendState {
+    color: wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::SrcAlpha,
+        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+        operation: wgpu::BlendOperation::Add,
+    },
+    alpha: wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::OneMinusDstAlpha,
+        dst_factor: wgpu::BlendFactor::One,
+        operation: wgpu::BlendOperation::Add,
+    },
+};
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {

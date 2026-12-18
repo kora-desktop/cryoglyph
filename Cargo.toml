@@ -10,7 +10,7 @@ license = "MIT OR Apache-2.0 OR Zlib"
 [dependencies]
 wgpu = { git = "https://github.com/kora-desktop/wgpu.git", rev = "82968e51ddd2688192d2ee68c9211cfd05119488", default-features = false, features = ["wgsl"] }
 etagere = "0.3"
-cosmic-text = { git = "https://github.com/kora-desktop/cosmic-text.git", rev = "eca131915004e810377c90a3980558fb96c827ab" }
+cosmic-text = { git = "https://github.com/kora-desktop/cosmic-text.git", rev = "23229737e3501e7a9d9f1f100250ecffafd404f3" }
 lru = { version = "0.18.2", default-features = false }
 rustc-hash = "2"
 

@@ -48,6 +48,7 @@ impl TextRenderer {
     }
 
     /// Prepares all of the provided text areas for rendering.
+    #[allow(clippy::too_many_arguments)]
     pub fn prepare_with_depth<'a>(
         &mut self,
         device: &Device,
@@ -70,6 +71,7 @@ impl TextRenderer {
             let bounds_min_y = text_area.bounds.top.max(0);
             let bounds_max_x = text_area.bounds.right.min(resolution.width as i32);
             let bounds_max_y = text_area.bounds.bottom.min(resolution.height as i32);
+            let rounded = text_area.rounded.unwrap_or_default();
 
             let is_run_visible = |run: &cosmic_text::LayoutRun| {
                 let start_y_physical = (text_area.top + (run.line_top * text_area.scale)) as i32;
@@ -262,6 +264,8 @@ impl TextRenderer {
                             } as u16,
                         ],
                         depth,
+                        clip: rounded.bounds,
+                        radii: rounded.radii,
                     });
                 }
             }
@@ -315,6 +319,7 @@ impl TextRenderer {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn prepare<'a>(
         &mut self,
         device: &Device,
