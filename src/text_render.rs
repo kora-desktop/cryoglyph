@@ -14,7 +14,9 @@ pub struct TextRenderer {
     staging_belt: StagingBelt,
     vertex_buffer: Buffer,
     vertex_buffer_size: u64,
-    pipeline: RenderPipeline,
+    /// `None` when the driver refused every way to build it: text is left out, and the rest
+    /// of the frame still draws.
+    pipeline: Option<RenderPipeline>,
     glyph_vertices: Vec<GlyphToRender>,
     glyphs_to_render: u32,
 }
@@ -351,11 +353,14 @@ impl TextRenderer {
         viewport: &Viewport,
         pass: &mut RenderPass<'_>,
     ) -> Result<(), RenderError> {
+        let Some(pipeline) = &self.pipeline else {
+            return Ok(());
+        };
         if self.glyphs_to_render == 0 {
             return Ok(());
         }
 
-        pass.set_pipeline(&self.pipeline);
+        pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &atlas.bind_group, &[]);
         pass.set_bind_group(1, &viewport.bind_group, &[]);
         pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
