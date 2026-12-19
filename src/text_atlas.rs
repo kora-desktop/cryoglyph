@@ -451,7 +451,7 @@ impl TextAtlas {
         device: &Device,
         multisample: MultisampleState,
         depth_stencil: Option<DepthStencilState>,
-    ) -> RenderPipeline {
+    ) -> Option<RenderPipeline> {
         self.cache
             .get_or_create_pipeline(device, self.format, multisample, depth_stencil)
     }
