@@ -73,6 +73,12 @@ impl TextRenderer {
             let bounds_min_y = text_area.bounds.top.max(0);
             let bounds_max_x = text_area.bounds.right.min(resolution.width as i32);
             let bounds_max_y = text_area.bounds.bottom.min(resolution.height as i32);
+
+            // Off the screen or empty: a letter on the edge would get a negative size below.
+            if bounds_min_x >= bounds_max_x || bounds_min_y >= bounds_max_y {
+                continue;
+            }
+
             let rounded = text_area.rounded.unwrap_or_default();
 
             let is_run_visible = |run: &cosmic_text::LayoutRun| {
@@ -414,4 +420,85 @@ fn create_oversized_buffer(
 
 fn zero_depth(_: usize) -> f32 {
     0f32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Attrs, Cache, Color, Metrics, Resolution, Shaping, TextBounds, fontdb};
+    use std::sync::Arc;
+
+    /// A letter on the edge of the screen shows nothing of itself, nor of the letters beside it
+    /// in the atlas, while its clip ends before the screen starts.
+    #[test]
+    #[ignore = "draws on a GPU"]
+    fn a_letter_whose_clip_is_off_the_screen_is_left_out() {
+        let instance =
+            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+        let adapter =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+                .expect("a GPU adapter");
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+                .expect("a device");
+
+        let font: &[u8] = include_bytes!("../examples/Inter-Bold.ttf");
+        let mut fonts = FontSystem::new_with_fonts([fontdb::Source::Binary(Arc::new(font))]);
+        let mut text = cosmic_text::Buffer::new(&mut fonts, Metrics::new(40.0, 40.0));
+        text.set_text(&mut fonts, "W", &Attrs::new(), Shaping::Advanced, None);
+        text.shape_until_scroll(&mut fonts, false);
+
+        let cache = Cache::new(&device);
+        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+        let mut atlas = TextAtlas::new(&device, &queue, &cache, format);
+        let mut viewport = Viewport::new(&device, &cache);
+        viewport.update(
+            &queue,
+            Resolution {
+                width: 100,
+                height: 100,
+            },
+        );
+
+        let mut drawn = |left: f32, top: f32, bounds: TextBounds| -> Vec<[u16; 2]> {
+            let mut renderer =
+                TextRenderer::new(&mut atlas, &device, MultisampleState::default(), None);
+            let mut encoder = device.create_command_encoder(&Default::default());
+            renderer
+                .prepare(
+                    &device,
+                    &queue,
+                    &mut encoder,
+                    &mut fonts,
+                    &mut atlas,
+                    &viewport,
+                    [TextArea {
+                        text: text.layout_runs(),
+                        left,
+                        top,
+                        scale: 1.0,
+                        bounds,
+                        default_color: Color::rgb(0, 0, 0),
+                        rounded: None,
+                    }],
+                    &mut SwashCache::new(),
+                )
+                .expect("room in the atlas");
+            renderer.glyph_vertices.iter().map(|it| it.dim).collect()
+        };
+
+        // Over the left edge, then over the top one.
+        for (left, top) in [(-20.0, 20.0), (20.0, -20.0)] {
+            let whole = drawn(left, top, TextBounds::default());
+            assert_eq!(whole.len(), 1);
+            assert!(whole[0].iter().all(|size| (1..=60).contains(size)));
+
+            let off = TextBounds {
+                right: if left < 0.0 { -5 } else { 100 },
+                bottom: if top < 0.0 { -5 } else { 100 },
+                ..TextBounds::default()
+            };
+            assert_eq!(drawn(left, top, off), Vec::<[u16; 2]>::new());
+        }
+    }
 }
